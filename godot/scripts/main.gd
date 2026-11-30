@@ -1380,8 +1380,10 @@ func end_game() -> void:
 	# becomes the high score.
 	var chat_blocked := run_chat_assisted and score > high_score and not training_mode
 	if score > high_score and not run_chat_assisted and not training_mode:
-		high_score = score
-		if not _save_highscore(high_score):
+		# E65 a (E60 also for the high score): only a stored value counts.
+		if _save_highscore(score):
+			high_score = score
+		else:
 			_report_save_failure()
 	var level_display = _explorer_city().get("label", "EXPLORER") if playing_explorer else level_index + 1
 	hud.set_game_hud_visible(false)
@@ -1475,7 +1477,12 @@ func level_complete_sequence() -> void:
 	var saved := true
 	if not training_mode:
 		saved = bool(result.get("saved", true))
-		saved = bool(Leaderboard.submit_time(cleared_id, board, elapsed, player_name, mode, week, level_condition_id).get("saved", true)) and saved
+		# E60 / Code-K3@07.11.: a time whose best-time save failed does not
+		# count, so it gets no board entry either. (Accepted gap: speedrun
+		# file saved, board file not -> the best time counts, the entry is
+		# missing.)
+		if saved:
+			saved = bool(Leaderboard.submit_time(cleared_id, board, elapsed, player_name, mode, week, level_condition_id).get("saved", true))
 	played_ids.append(cleared_id)
 	var subtitle := "%s  ·  Zeit %s" % [cleared_name, Speedrun.format_time(elapsed)]
 	if training_mode:
@@ -1491,8 +1498,8 @@ func level_complete_sequence() -> void:
 	elif result.beat_target:
 		subtitle += "  ·  unter Zielzeit " + Speedrun.format_time(result.target)
 	if not saved:
-		# Code-K1: the time counts for this session, but the files keep their
-		# old state — say so instead of pretending it was stored.
+		# Code-K1 / E60: nothing unsaved counts — the files keep their old
+		# state and the best time / badge / board entry were taken back.
 		subtitle += "  ·  " + SAVE_FAILED_TEXT
 		if versus != null and versus.active:
 			_report_save_failure()
@@ -1560,6 +1567,7 @@ func toggle_pause() -> void:
 		hud.set_reduce_fx(reduce_fx)
 		hud.set_comfort(fov, mouse_sens)
 		hud.set_menu_confirm(not playing_explorer) # UX-K2: abandoning a speedrun asks once
+		hud.clear_pause_save_status() # Code-W14@07.11.: a fresh pause starts without old news
 		hud.show_only(hud.pause_panel)
 		Sfx.set_siren(false, false)
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -2168,6 +2176,13 @@ func _save_highscore(v: int) -> bool:
 
 ## Code-K1: a short HUD hint after a save that could not be written (the
 ## detailed error is already in the log).
+## Code-W14@07.11.: while the pause is open (settings change there) the
+## message goes into the pause panel's status line instead of a hint that
+## would only pop up later, e.g. in a fresh run after NEUSTART.
 func _report_save_failure() -> void:
-	if hud != null:
+	if hud == null:
+		return
+	if hud.pause_panel != null and hud.pause_panel.visible:
+		hud.show_pause_save_status(SAVE_FAILED_TEXT)
+	else:
 		hud.show_hint(SAVE_FAILED_TEXT, SAVE_FAILED_HINT_S)

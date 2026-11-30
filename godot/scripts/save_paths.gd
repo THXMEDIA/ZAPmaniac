@@ -37,6 +37,14 @@ static func use_root(dir: String) -> void:
 
 static func reset_root() -> void:
 	root = DEFAULT_ROOT
+	clear_test_hooks()
+
+
+## Code-W15@07.11.: switches both write-failure hooks off, so a hook a test
+## set but did not use up can never hit a later, unrelated save.
+static func clear_test_hooks() -> void:
+	simulate_write_failure = false
+	fail_all_writes = false
 
 
 static func is_default_root() -> bool:

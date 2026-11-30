@@ -52,8 +52,10 @@ var _loaded := false
 var _read_only := false
 ## Code-K1: false after the last save could not be written. The file on disk
 ## then still holds the state of the last successful save (write_atomic never
-## replaces it half-way), the new values live only in memory and go out with
-## the next successful save. Callers learn it from record_level_time()["saved"].
+## replaces it half-way). E60 / Code-K3@07.11.: record_level_time() takes the
+## new best time and badge back in memory too, so nothing unsaved counts in
+## this session or reaches the file with a later save. Callers learn it from
+## record_level_time()["saved"] / ["discarded_best"].
 var last_save_ok := true
 
 
@@ -75,6 +77,7 @@ func reload() -> void:
 	bonus_unlocked = false
 	loaded_version = 0
 	_read_only = false
+	last_save_ok = true
 	_loaded = false
 	_load()
 
@@ -117,6 +120,14 @@ func record_level_time(level_id: String, elapsed_seconds: float, board: String =
 		return {"is_new_best": false, "previous_best": best_for(level_id, board, mode), "beat_target": false, "target": target, "newly_unlocked_bonus": false}
 	var previous_best := best_for(level_id, board, mode)
 	var is_new_best := previous_best < 0.0 or elapsed_seconds < previous_best
+	# E60 / Code-K3@07.11.: remember the state before the change, so a save
+	# that fails can take it back (nothing unsaved counts, not even in this
+	# session, and a later save of another level can not write it after all).
+	var had_entry := best_times.has(key)
+	var prev_entry = best_times.get(key)
+	if typeof(prev_entry) == TYPE_DICTIONARY:
+		prev_entry = prev_entry.duplicate(true)
+	var prev_bonus := bonus_unlocked
 	if is_new_best:
 		best_times[key] = {"time": elapsed_seconds, "week": week if board == LevelsScript.BOARD_WEEK else ""}
 		var clean := sanitize_splits(splits, elapsed_seconds)
@@ -133,13 +144,24 @@ func record_level_time(level_id: String, elapsed_seconds: float, board: String =
 	if is_new_best or newly_unlocked:
 		saved = _save()
 
+	# E60: a best time / badge that could not be stored does not count.
+	var discarded_best := false
+	if not saved:
+		discarded_best = is_new_best
+		if had_entry:
+			best_times[key] = prev_entry
+		else:
+			best_times.erase(key)
+		bonus_unlocked = prev_bonus
+
 	return {
 		"saved": saved,
-		"is_new_best": is_new_best,
+		"is_new_best": is_new_best and saved,
+		"discarded_best": discarded_best,
 		"previous_best": previous_best,
 		"beat_target": beat_target,
 		"target": target,
-		"newly_unlocked_bonus": newly_unlocked,
+		"newly_unlocked_bonus": newly_unlocked and saved,
 	}
 
 
@@ -184,6 +206,7 @@ func reset_all() -> void:
 	bonus_unlocked = false
 	loaded_version = 0
 	_read_only = false
+	last_save_ok = true
 	_loaded = true
 	if FileAccess.file_exists(save_path()):
 		DirAccess.remove_absolute(save_path())
@@ -253,11 +276,16 @@ func _load() -> void:
 ## Writes the whole state. Returns false (and logs an error) when the file
 ## could not be written: the old file stays exactly as it was — also an older
 ## version that was migrated in memory on load, so a failed save never leaves
-## a half-migrated file behind (Code-K1). A read-only (newer) file counts as
-## nothing to write.
+## a half-migrated file behind (Code-K1). A read-only (newer) file is never
+## written: false (Code-W12@07.11.).
 func _save() -> bool:
 	if _read_only:
-		return true
+		# Code-W12@07.11.: a file from a newer game version is never
+		# overwritten, so nothing is stored — say so (the caller then takes
+		# the change back, E60) instead of pretending it was saved.
+		last_save_ok = false
+		push_error("Speedrun: %s is from a newer game version — nothing saved" % save_path())
+		return false
 	var payload := {"version": SAVE_VERSION, "best_times": best_times, "bonus_unlocked": bonus_unlocked}
 	if not archive.is_empty():
 		payload["archive"] = archive

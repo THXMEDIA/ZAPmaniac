@@ -157,7 +157,9 @@ func _initialize() -> void:
 	# ---- Code-K1: every caller reports a failed write, the old file stays ----
 	_k1_checks(speedrun_script, leaderboard_script)
 
+	SavePathsScript.simulate_write_failure = true # left over on purpose (Code-W15)
 	_check("test isolation: real save files unchanged", SaveIsolation.end(real_saves))
+	_check("Code-W15: SaveIsolation.end() clears a left-over write-failure hook", not SavePathsScript.simulate_write_failure)
 	print("")
 	if failures == 0:
 		print("ALL %d SAVE SAFETY CHECKS PASSED" % checks)
@@ -179,10 +181,21 @@ func _k1_checks(speedrun_script, leaderboard_script) -> void:
 	_check("K1 speedrun: a failed save is reported (saved=false, last_save_ok=false)", r.has("saved") and r.saved == false and sr.last_save_ok == false, str(r))
 	_check("K1 speedrun: a failed save leaves the file as it was", _read(sr_path) == sr_before, _read(sr_path))
 	_check("K1 speedrun: no .tmp left behind", not FileAccess.file_exists(sr_path + ".tmp"))
-	_check("K1 speedrun: the result still names the new best (session only)", r.is_new_best and sr.best_for("klassik-1") == 120.0)
+	_check("E60 speedrun: an unsaved best time does not count, not even in this session", not r.is_new_best and r.get("discarded_best", false) and sr.best_for("klassik-1") == 150.0, str(r))
 	r = sr.record_level_time("klassik-2", 140.0, "woche", "solo", "2026-W40")
+	_check("E60 speedrun: the next good save does not write the discarded time after all", r.saved == true and _read(sr_path).find("120") == -1, _read(sr_path))
 	sr.reload()
-	_check("K1 speedrun: the next good save writes everything, flag back to true", r.saved == true and sr.last_save_ok and sr.best_for("klassik-1") == 120.0 and sr.best_for("klassik-2") == 140.0)
+	_check("K1 speedrun: the next good save writes the new level, flag back to true", r.saved == true and sr.last_save_ok and sr.best_for("klassik-1") == 150.0 and sr.best_for("klassik-2") == 140.0)
+	# E60: the target-time badge whose save fails is taken back too
+	var target_k1: float = sr.target_for("klassik-1")
+	_write(sr_path, sr_before) # badge still locked, best 150.0
+	sr.reload()
+	SavePathsScript.simulate_write_failure = true
+	r = sr.record_level_time("klassik-1", maxf(target_k1 * 0.5, 1.0), "woche", "solo", "2026-W40")
+	_check("E60 speedrun: an unsaved badge stays locked (no newly_unlocked_bonus)", target_k1 > 0.0 and r.saved == false and not r.newly_unlocked_bonus and not sr.bonus_unlocked and sr.best_for("klassik-1") == 150.0 and _read(sr_path) == sr_before, str(r))
+	# Code-W15@07.11.: reload() sets last_save_ok back
+	sr.reload()
+	_check("Code-W15 speedrun: reload() resets last_save_ok", sr.last_save_ok)
 	_check("K1 speedrun: nothing to save -> saved=true", sr.record_level_time("klassik-2", 999.0, "woche", "solo", "2026-W40").saved == true)
 	sr.reset_all()
 	# Speedrun: an older file migrated in memory stays on disk unchanged
@@ -210,9 +223,16 @@ func _k1_checks(speedrun_script, leaderboard_script) -> void:
 	_check("K1 leaderboard: a failed save is reported (saved=false, last_save_ok=false)", s.has("saved") and s.saved == false and lb.last_save_ok == false, str(s))
 	_check("K1 leaderboard: a failed save leaves the file as it was", _read(lb_path) == lb_before, _read(lb_path))
 	_check("K1 leaderboard: no .tmp left behind", not FileAccess.file_exists(lb_path + ".tmp"))
+	_check("E60 leaderboard: the unsaved entry is taken back in memory (rank -1, board unchanged)", s.rank == -1 and not s.is_new_best and lb.get_top("klassik-1", "woche").size() == 1, str(s))
 	s = lb.submit_time("klassik-1", "woche", 115.0, "Player", "solo", "2026-W40", "")
 	lb.reload()
-	_check("K1 leaderboard: the next good save writes both entries", s.saved and lb.last_save_ok and lb.get_top("klassik-1", "woche").size() == 3)
+	_check("E60 leaderboard: the next good save writes only its own entry", s.saved and lb.last_save_ok and lb.get_top("klassik-1", "woche").size() == 2)
+	# a board that did not exist yet disappears again after a failed save
+	SavePathsScript.simulate_write_failure = true
+	s = lb.submit_time("klassik-3", "woche", 120.0, "Player", "solo", "2026-W40", "")
+	_check("E60 leaderboard: a failed first entry leaves no new board behind", not s.saved and lb.get_top("klassik-3", "woche").is_empty())
+	lb.reload()
+	_check("Code-W15 leaderboard: reload() resets last_save_ok", lb.last_save_ok)
 	# an older file (rules version 2 boards move to the archive on load)
 	var lb_old := JSON.stringify({"version": 4, "boards": {"klassik-1|woche|solo": [{"name": "Player", "time": 90.0, "week": "2026-W39"}]}})
 	_write(lb_path, lb_old)
@@ -226,6 +246,33 @@ func _k1_checks(speedrun_script, leaderboard_script) -> void:
 	lb.reset_all()
 	_remove_backups(lb_path)
 	lb.free()
+
+	# Code-W12@07.11.: a file from a newer game version is never written, so
+	# nothing counts as saved (and E60 takes the change back)
+	var sr_new := JSON.stringify({"version": 99, "best_times": {"klassik-1|woche|solo": {"time": 100.0, "week": "2026-W40"}}, "bonus_unlocked": true})
+	_write(sr_path, sr_new)
+	var sr99 = speedrun_script.new()
+	sr99.reload()
+	var r99: Dictionary = sr99.record_level_time("klassik-1", 120.0, "woche", "solo", "2026-W40")
+	_check("Code-W12 speedrun: newer file -> saved=false, nothing counts, file untouched", r99.saved == false and not r99.is_new_best and sr99.best_for("klassik-1") < 0.0 and not sr99.last_save_ok and _read(sr_path) == sr_new, str(r99))
+	sr99.free()
+	DirAccess.remove_absolute(sr_path)
+	_remove_backups(sr_path)
+	var lb_new := JSON.stringify({"version": 99, "boards": {}})
+	_write(lb_path, lb_new)
+	var lb99 = leaderboard_script.new()
+	lb99.reload()
+	var s99: Dictionary = lb99.submit_time("klassik-1", "woche", 120.0, "Player", "solo", "2026-W40", "")
+	_check("Code-W12 leaderboard: newer file -> saved=false, no entry, file untouched", s99.saved == false and lb99.get_top("klassik-1", "woche").is_empty() and _read(lb_path) == lb_new, str(s99))
+	lb99.free()
+	DirAccess.remove_absolute(lb_path)
+	_remove_backups(lb_path)
+
+	# Code-W15@07.11.: the write-failure hooks can be switched off in one call
+	SavePathsScript.simulate_write_failure = true
+	SavePathsScript.fail_all_writes = true
+	SavePathsScript.clear_test_hooks()
+	_check("Code-W15: clear_test_hooks() switches both hooks off", not SavePathsScript.simulate_write_failure and not SavePathsScript.fail_all_writes)
 
 	# Settings: hook and a real file-system failure (a directory blocks the .tmp)
 	var st_path := SettingsScript.save_path()

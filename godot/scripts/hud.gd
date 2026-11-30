@@ -82,6 +82,9 @@ var versus_ui
 ## The Versus opponent's cell on the minimap (-1, -1 = none).
 var minimap_opponent_cell := Vector2i(-1, -1)
 var pause_panel: PanelContainer
+## Code-W14@07.11.: status line in the pause ("Speichern fehlgeschlagen"
+## after a settings change there); hidden until something failed.
+var pause_save_status_label: Label
 var gameover_panel: PanelContainer
 var levelclear_panel: Control
 var levelclear_label: Label
@@ -881,6 +884,10 @@ func _build_pause_panel() -> void:
 	reduce_fx_pause = comfort_pause_block.get_meta("reduce_fx")
 	reduce_rain_pause = comfort_pause_block.get_meta("reduce_rain")
 	box.add_child(comfort_pause_block)
+	pause_save_status_label = _subtitle_label("")
+	pause_save_status_label.add_theme_color_override("font_color", RABBIT_WHITE)
+	pause_save_status_label.visible = false
+	box.add_child(pause_save_status_label)
 
 
 ## Versus pause (QA N1, design W6): no NEUSTART, HAUPTMENÜ becomes
@@ -915,6 +922,22 @@ func _on_pause_menu_pressed() -> void:
 
 func is_menu_confirm_open() -> bool:
 	return pause_panel.visible and menu_confirm_row.visible
+
+
+## Code-W14@07.11.: shows `text` in the pause panel's status line (stays
+## until the next pause opens, see clear_pause_save_status).
+func show_pause_save_status(text: String) -> void:
+	pause_save_status_label.text = text
+	pause_save_status_label.visible = true
+
+
+func clear_pause_save_status() -> void:
+	pause_save_status_label.text = ""
+	pause_save_status_label.visible = false
+
+
+func pause_save_status() -> String:
+	return pause_save_status_label.text if pause_save_status_label.visible else ""
 
 
 func cancel_menu_confirm() -> void:
