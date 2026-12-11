@@ -453,6 +453,7 @@ func _run_checks() -> void:
 	_check("chat-assisted clear: weekly leaderboard NOT updated", Leaderboard.get_top(cleared_level_id, WOCHE, 50).size() == week_board_count_before)
 	_check("chat-assisted clear: recorded on the chat board instead", Speedrun.best_for(cleared_level_id, "chat") >= 0.0)
 	_check("chat-assisted clear: banner names the chat board", main.hud.levelclear_sub.text.find("Chat-Bestenliste") != -1, main.hud.levelclear_sub.text)
+	_check("Code-K3@07.11.: a clear with every save done shows no warning line", not main.hud.levelclear_warn.visible and main.hud.levelclear_sub.get_theme_color("font_color") == main.hud.PELLET_COLOR, main.hud.levelclear_warn.text)
 	await get_tree().create_timer(2.4).timeout # let the banner/level-advance sequence finish before the next scenario
 
 	# ---- noclip can no longer lock the player out of the maze ----
@@ -1888,16 +1889,35 @@ func _run_review_fix_checks() -> void:
 	var k1_best_before: float = Speedrun.best_for("klassik-1", k1_board, k1_mode)
 	var k1_board_size_before: int = Leaderboard.get_top("klassik-1", k1_board, Leaderboard.MAX_ENTRIES_PER_BOARD, k1_mode).size()
 	var lb_before_k1 := FileAccess.get_file_as_string(lb_file_k1) if FileAccess.file_exists(lb_file_k1) else "<missing>"
+	var k3_badge_before: bool = Speedrun.is_bonus_unlocked()
 	SettingsScript.SavePathsScript.fail_all_writes = true
 	main.level_complete_sequence()
 	SettingsScript.SavePathsScript.fail_all_writes = false
 	var sr_after_k1 := FileAccess.get_file_as_string(sr_file_k1) if FileAccess.file_exists(sr_file_k1) else "<missing>"
 	var lb_after_k1 := FileAccess.get_file_as_string(lb_file_k1) if FileAccess.file_exists(lb_file_k1) else "<missing>"
 	_check("K1: a failed save at level clear keeps both files", sr_after_k1 == sr_before_k1 and lb_after_k1 == lb_before_k1)
-	_check("K1: ... and the banner says the save failed", main.hud.levelclear_sub.text.find(main.SAVE_FAILED_TEXT) != -1, main.hud.levelclear_sub.text)
+	_check("Code-K3@07.11.: the banner says in its own warning line that the best time was not saved and does not count", main.hud.levelclear_warn.visible and main.hud.levelclear_warn.text == (main.SAVE_DISCARDED_BEST_TEXT if k3_badge_before else main.SAVE_DISCARDED_BEST_AND_BADGE_TEXT) and (Speedrun.is_bonus_unlocked() == k3_badge_before), "%s / %s / badge before %s" % [main.hud.levelclear_warn.visible, main.hud.levelclear_warn.text, k3_badge_before])
+	_check("Code-K3@07.11.: ... in warning color #FF9F43, the first line without success color", main.hud.levelclear_warn.get_theme_color("font_color") == Color("ff9f43") and main.hud.levelclear_sub.get_theme_color("font_color") == main.hud.MUTED)
 	_check("E60: ... and does not celebrate a new best time", main.hud.levelclear_sub.text.find("neue Bestzeit") == -1 and main.hud.levelclear_sub.text.find("ZIELZEIT GESCHAFFT") == -1, main.hud.levelclear_sub.text)
+	_check("Code-K3@07.11.: ... and shows no 'unter Zielzeit' for the unsaved time", main.hud.levelclear_sub.text.find("unter Zielzeit") == -1 and main.hud.levelclear_warn.text.find("unter Zielzeit") == -1, main.hud.levelclear_sub.text)
+	# Code-K3@07.11.: the other banner cases, straight on the text builder
+	var k3_t: float = Speedrun.target_for("klassik-1")
+	var k3_ok: Dictionary = main.levelclear_texts({"saved": true, "is_new_best": false, "discarded_best": false, "beat_target": true, "target": k3_t, "newly_unlocked_bonus": false}, "L", 1.0, WOCHE, false, true, true)
+	_check("Code-K3@07.11.: all saved -> 'unter Zielzeit', no warning line", k3_ok.subtitle.find("unter Zielzeit") != -1 and k3_ok.warning == "", str(k3_ok))
+	var k3_board_best: Dictionary = main.levelclear_texts({"saved": true, "is_new_best": true, "discarded_best": false, "beat_target": true, "target": k3_t, "newly_unlocked_bonus": false}, "L", 1.0, WOCHE, false, true, false)
+	_check("Code-K3@07.11.: best time saved, board entry not -> the warning says the board entry is missing", k3_board_best.warning == main.SAVE_BOARD_MISSING_BEST_TEXT and k3_board_best.warning.find("Bretteintrag fehlt") != -1 and k3_board_best.subtitle.find("neue Bestzeit") != -1 and k3_board_best.subtitle.find("unter Zielzeit") == -1, str(k3_board_best))
+	var k3_board: Dictionary = main.levelclear_texts({"saved": true, "is_new_best": false, "discarded_best": false, "beat_target": true, "target": k3_t, "newly_unlocked_bonus": false}, "L", 1.0, WOCHE, false, true, false)
+	_check("Code-K3@07.11.: no new best, board entry not saved -> board warning, no 'unter Zielzeit'", k3_board.warning == main.SAVE_BOARD_MISSING_TEXT and k3_board.subtitle.find("unter Zielzeit") == -1, str(k3_board))
+	var k3_badge: Dictionary = main.levelclear_texts({"saved": false, "is_new_best": false, "discarded_best": false, "beat_target": true, "target": k3_t, "newly_unlocked_bonus": false}, "L", 1.0, WOCHE, false, false, true)
+	var k3_both: Dictionary = main.levelclear_texts({"saved": false, "is_new_best": false, "discarded_best": true, "discarded_badge": true, "beat_target": true, "target": k3_t, "newly_unlocked_bonus": false}, "L", 1.0, WOCHE, false, false, true)
+	_check("Code-K3@07.11.: best time and badge both discarded -> the warning names both", k3_both.warning == main.SAVE_DISCARDED_BEST_AND_BADGE_TEXT, str(k3_both))
+	_check("Code-K3@07.11.: only the badge failed to save -> badge warning, nothing celebrated", k3_badge.warning == main.SAVE_DISCARDED_BADGE_TEXT and k3_badge.subtitle.find("ZIELZEIT") == -1 and k3_badge.subtitle.find("unter Zielzeit") == -1, str(k3_badge))
 	_check("E60: the unsaved time counts nowhere (best time, board)", Speedrun.best_for("klassik-1", k1_board, k1_mode) == k1_best_before and Leaderboard.get_top("klassik-1", k1_board, Leaderboard.MAX_ENTRIES_PER_BOARD, k1_mode).size() == k1_board_size_before, "%s vs %s" % [Speedrun.best_for("klassik-1", k1_board, k1_mode), k1_best_before])
 	await get_tree().create_timer(2.4).timeout
+	# Code-K3@07.11.: the banner shown again without a warning resets line and color
+	main.hud.show_levelclear(true, "x")
+	_check("Code-K3@07.11.: a reused banner drops the old warning line and gets its success color back", not main.hud.levelclear_warn.visible and main.hud.levelclear_sub.get_theme_color("font_color") == main.hud.PELLET_COLOR)
+	main.hud.show_levelclear(false)
 	# a later successful save (another level) must not write the discarded time after all
 	var k1_other := Speedrun.record_level_time("klassik-2", 999.0, k1_board, k1_mode, main.board_week_label())
 	var sr_later := FileAccess.get_file_as_string(sr_file_k1) if FileAccess.file_exists(sr_file_k1) else "<missing>"

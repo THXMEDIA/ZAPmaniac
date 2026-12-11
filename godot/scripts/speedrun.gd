@@ -55,7 +55,7 @@ var _read_only := false
 ## replaces it half-way). E60 / Code-K3@07.11.: record_level_time() takes the
 ## new best time and badge back in memory too, so nothing unsaved counts in
 ## this session or reaches the file with a later save. Callers learn it from
-## record_level_time()["saved"] / ["discarded_best"].
+## record_level_time()["saved"] / ["discarded_best"] / ["discarded_badge"].
 var last_save_ok := true
 
 
@@ -158,6 +158,7 @@ func record_level_time(level_id: String, elapsed_seconds: float, board: String =
 		"saved": saved,
 		"is_new_best": is_new_best and saved,
 		"discarded_best": discarded_best,
+		"discarded_badge": newly_unlocked and not saved,
 		"previous_best": previous_best,
 		"beat_target": beat_target,
 		"target": target,

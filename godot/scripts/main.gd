@@ -31,6 +31,14 @@ const HIGHSCORE_FILE := "zapmaniac_highscore.txt" # under SavePaths.root (tests 
 ## Code-K1: shown when a save file could not be written.
 const SAVE_FAILED_TEXT := "Speichern fehlgeschlagen"
 const SAVE_FAILED_HINT_S := 4.0
+## E60 / Code-K3@07.11.: the level-clear banner's own warning line (HUD
+## LEVELCLEAR_WARN_COLOR) when a save failed. The first one is for a new best
+## time that was discarded; the others for the remaining cases.
+const SAVE_DISCARDED_BEST_TEXT := "Bestzeit nicht gespeichert – sie zählt nicht."
+const SAVE_DISCARDED_BEST_AND_BADGE_TEXT := "Bestzeit und Zielzeit-Abzeichen nicht gespeichert – sie zählen nicht."
+const SAVE_DISCARDED_BADGE_TEXT := "Zielzeit-Abzeichen nicht gespeichert – es zählt nicht."
+const SAVE_BOARD_MISSING_BEST_TEXT := "Bestzeit gespeichert, Bretteintrag fehlt – Speichern fehlgeschlagen."
+const SAVE_BOARD_MISSING_TEXT := "Bretteintrag fehlt – Speichern fehlgeschlagen."
 ## Code-W8: global cooldown (game clock) for each helping chat command. 20 s
 ## is about three Frightened windows (FRIGHTENED_DURATION 7 s): chat !power
 ## can never chain Frightened back to back or keep resetting the eat combo,
@@ -1474,33 +1482,22 @@ func level_complete_sequence() -> void:
 	if not training_mode:
 		result = Speedrun.record_level_time(cleared_id, elapsed, board, mode, week, level_splits if level_splits.size() == Speedrun.SPLIT_MARKS.size() else [])
 	var player_name: String = versus.player_name() if versus != null and versus.active else Leaderboard.DEFAULT_PLAYER_NAME
-	var saved := true
+	var speedrun_saved := true
+	var board_saved := true
 	if not training_mode:
-		saved = bool(result.get("saved", true))
+		speedrun_saved = bool(result.get("saved", true))
 		# E60 / Code-K3@07.11.: a time whose best-time save failed does not
-		# count, so it gets no board entry either. (Accepted gap: speedrun
+		# count, so it gets no board entry either. (Remaining case: speedrun
 		# file saved, board file not -> the best time counts, the entry is
-		# missing.)
-		if saved:
-			saved = bool(Leaderboard.submit_time(cleared_id, board, elapsed, player_name, mode, week, level_condition_id).get("saved", true))
+		# missing; the banner says so.)
+		if speedrun_saved:
+			board_saved = bool(Leaderboard.submit_time(cleared_id, board, elapsed, player_name, mode, week, level_condition_id).get("saved", true))
 	played_ids.append(cleared_id)
-	var subtitle := "%s  ·  Zeit %s" % [cleared_name, Speedrun.format_time(elapsed)]
-	if training_mode:
-		subtitle += "  ·  Training, zählt nicht"
-	elif board != LevelsScript.BOARD_WEEK:
-		subtitle += "  ·  %s-Bestenliste" % LevelsScript.BOARD_LABELS[board]
+	var texts := levelclear_texts(result, cleared_name, elapsed, board, training_mode, speedrun_saved, board_saved)
 	if result.newly_unlocked_bonus:
-		subtitle += "  ·  ZIELZEIT GESCHAFFT!"
 		Sfx.eat_enemy()
 		hud.set_bonus_unlocked(true)
-	elif result.is_new_best:
-		subtitle += "  ·  neue Bestzeit!"
-	elif result.beat_target:
-		subtitle += "  ·  unter Zielzeit " + Speedrun.format_time(result.target)
-	if not saved:
-		# Code-K1 / E60: nothing unsaved counts — the files keep their old
-		# state and the best time / badge / board entry were taken back.
-		subtitle += "  ·  " + SAVE_FAILED_TEXT
+	if not (speedrun_saved and board_saved):
 		if versus != null and versus.active:
 			_report_save_failure()
 	_refresh_board_hud()
@@ -1508,7 +1505,7 @@ func level_complete_sequence() -> void:
 	if versus != null and versus.active:
 		versus.on_level_cleared(elapsed) # E17: the round result decides what follows
 		return
-	hud.show_levelclear(true, subtitle)
+	hud.show_levelclear(true, texts.subtitle, "LEVEL GESCHAFFT!", texts.warning)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var token := _run_token
 	await get_tree().create_timer(1.7).timeout
@@ -1523,6 +1520,42 @@ func level_complete_sequence() -> void:
 	Sfx.set_siren(true, false)
 	if not OS.has_feature("web"):
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+
+## Level-clear banner texts: {"subtitle": first line, "warning": own second
+## line in warning color, "" if every save went through}.
+## E60 / Code-K3@07.11.: when a save failed, nothing is celebrated that does
+## not count — no "neue Bestzeit!", no "ZIELZEIT GESCHAFFT!" and no "unter
+## Zielzeit" (the badge / best time were taken back by Speedrun); the warning
+## line says what is missing. `result` is Speedrun.record_level_time()'s.
+func levelclear_texts(result: Dictionary, level_name: String, elapsed: float, board: String, training: bool, speedrun_saved: bool, board_saved: bool) -> Dictionary:
+	var subtitle := "%s  ·  Zeit %s" % [level_name, Speedrun.format_time(elapsed)]
+	if training:
+		subtitle += "  ·  Training, zählt nicht"
+	elif board != LevelsScript.BOARD_WEEK:
+		subtitle += "  ·  %s-Bestenliste" % LevelsScript.BOARD_LABELS[board]
+	var warning := ""
+	if not speedrun_saved:
+		# Speedrun took the best time / badge back; no board entry was made.
+		var lost_best := bool(result.get("discarded_best", false))
+		var lost_badge := bool(result.get("discarded_badge", false))
+		if lost_best and lost_badge:
+			warning = SAVE_DISCARDED_BEST_AND_BADGE_TEXT
+		elif lost_best:
+			warning = SAVE_DISCARDED_BEST_TEXT
+		else:
+			warning = SAVE_DISCARDED_BADGE_TEXT
+	else:
+		if result.get("newly_unlocked_bonus", false):
+			subtitle += "  ·  ZIELZEIT GESCHAFFT!"
+		elif result.get("is_new_best", false):
+			subtitle += "  ·  neue Bestzeit!"
+		elif result.get("beat_target", false) and board_saved:
+			subtitle += "  ·  unter Zielzeit " + Speedrun.format_time(float(result.get("target", 0.0)))
+		if not board_saved:
+			# Best time / badge are stored and count; only the board entry is missing.
+			warning = SAVE_BOARD_MISSING_BEST_TEXT if result.get("is_new_best", false) else SAVE_BOARD_MISSING_TEXT
+	return {"subtitle": subtitle, "warning": warning}
 
 
 ## ---------------- UI callbacks ----------------

@@ -38,6 +38,8 @@ const RABBIT_WHITE := Color("f2f2ed")
 ## Chat violet (Twitch-ish) — none of them the good/bad condition colors.
 const BOARD_COLORS := {"woche": Color(1.0, 0.82, 0.4), "chaos": Color("ffa41f"), "chat": Color("b78cff"), "training": Color("7fd8ff")}
 const MUTED := Color(0.56, 0.64, 0.78)
+## E60 / Code-K3@07.11.: warning color of the level-clear banner's save line.
+const LEVELCLEAR_WARN_COLOR := Color("ff9f43")
 ## Kippbild with "Effekte reduzieren" (UX-K1): the world does not tip, a thin
 ## frame in the complement palette's light cyan shows the manipulation.
 const FLIP_FRAME_COLOR := Color("4dccf2")
@@ -89,6 +91,9 @@ var gameover_panel: PanelContainer
 var levelclear_panel: Control
 var levelclear_label: Label
 var levelclear_sub: Label
+## E60 / Code-K3@07.11.: own second line of the level-clear banner, in
+## LEVELCLEAR_WARN_COLOR, when a save failed (hidden otherwise).
+var levelclear_warn: Label
 
 var pause_note_label: Label
 ## UX-K2: the pause's HAUPTMENÜ asks once in a speedrun.
@@ -1378,6 +1383,10 @@ func _build_levelclear_label() -> void:
 	levelclear_sub = _subtitle_label("")
 	levelclear_sub.add_theme_color_override("font_color", PELLET_COLOR)
 	col.add_child(levelclear_sub)
+	levelclear_warn = _subtitle_label("")
+	levelclear_warn.add_theme_color_override("font_color", LEVELCLEAR_WARN_COLOR)
+	levelclear_warn.visible = false
+	col.add_child(levelclear_warn)
 
 
 ## A full-screen, input-transparent CenterContainer: whatever goes in sits
@@ -1975,12 +1984,17 @@ func show_gameover(score: int, level, highscore: int, chat_blocked: bool = false
 	gameover_panel.visible = true
 
 
-func show_levelclear(visible_flag: bool, subtitle: String = "", title: String = "LEVEL GESCHAFFT!") -> void:
+## `warning` (E60 / Code-K3@07.11.): own second line in LEVELCLEAR_WARN_COLOR;
+## with a warning the first line loses its success color (PELLET_COLOR).
+func show_levelclear(visible_flag: bool, subtitle: String = "", title: String = "LEVEL GESCHAFFT!", warning: String = "") -> void:
 	levelclear_panel.visible = visible_flag
 	if visible_flag:
 		levelclear_label.text = title
 		levelclear_sub.text = subtitle
 		levelclear_sub.visible = subtitle != ""
+		levelclear_sub.add_theme_color_override("font_color", MUTED if warning != "" else PELLET_COLOR)
+		levelclear_warn.text = warning
+		levelclear_warn.visible = warning != ""
 
 
 func set_timer(seconds: float) -> void:
