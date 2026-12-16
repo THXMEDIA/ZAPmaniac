@@ -57,6 +57,9 @@ var archive: Dictionary = {}
 var loaded_version := 0
 var _loaded := false
 var _read_only := false
+## Code-K1: false after the last save could not be written (the file keeps
+## the state of the last successful save; see Speedrun.last_save_ok).
+var last_save_ok := true
 ## Tests: the date stored with new entries ("" = today, local time).
 var date_override := ""
 
@@ -77,6 +80,7 @@ func reload() -> void:
 	archive = {}
 	loaded_version = 0
 	_read_only = false
+	last_save_ok = true
 	_loaded = false
 	_load()
 
@@ -93,7 +97,9 @@ static func board_key(level_id: String, board: String, mode: String = "solo") ->
 ## local date.
 ## Returns {rank: int (1-based, -1 if it didn't make the top
 ## MAX_ENTRIES_PER_BOARD or the key is invalid), is_new_best: bool (a
-## personal best for this player name on this specific board)}. An unknown
+## personal best for this player name on this specific board), saved: bool}.
+## E60: if the file can not be written the entry is taken back in memory too
+## (rank -1, is_new_best false, saved false). An unknown
 ## level, board or mode records nothing (Code-W8: no silent new boards).
 func submit_time(level_id: String, board: String, time_seconds: float, player_name: String = DEFAULT_PLAYER_NAME, mode: String = "solo", week: String = "", cond: String = COND_UNKNOWN) -> Dictionary:
 	_load()
@@ -101,6 +107,10 @@ func submit_time(level_id: String, board: String, time_seconds: float, player_na
 	if not LevelsScript.is_valid_board_key(key):
 		push_error("Leaderboard: refusing to submit to unknown board '%s'" % key)
 		return {"rank": -1, "is_new_best": false}
+	# E60 / Code-K3@07.11.: `entries` is the board's own array, so keep a copy
+	# to put back if the save fails (an unsaved entry does not count).
+	var had_board := _boards.has(key)
+	var prev_entries: Array = (_boards[key] as Array).duplicate(true) if had_board else []
 	var entries: Array = _boards.get(key, [])
 
 	var previous_best := INF
@@ -114,14 +124,20 @@ func submit_time(level_id: String, board: String, time_seconds: float, player_na
 	if entries.size() > MAX_ENTRIES_PER_BOARD:
 		entries.resize(MAX_ENTRIES_PER_BOARD)
 	_boards[key] = entries
-	_save()
+	var saved := _save()
+	if not saved:
+		if had_board:
+			_boards[key] = prev_entries
+		else:
+			_boards.erase(key)
+		return {"rank": -1, "is_new_best": false, "saved": false}
 
 	var rank := -1
 	for i in entries.size():
 		if entries[i].name == player_name and is_equal_approx(entries[i].time, time_seconds):
 			rank = i + 1
 			break
-	return {"rank": rank, "is_new_best": is_new_best}
+	return {"rank": rank, "is_new_best": is_new_best, "saved": saved}
 
 
 ## Top `n` entries for a board, fastest first. Each entry: {name, time,
@@ -141,6 +157,7 @@ func reset_all() -> void:
 	archive = {}
 	loaded_version = 0
 	_read_only = false
+	last_save_ok = true
 	_loaded = true
 	if FileAccess.file_exists(save_path()):
 		DirAccess.remove_absolute(save_path())
@@ -326,10 +343,23 @@ static func migrate_key(key: String, version: int) -> String:
 	return LevelsScript.migrate_v2_key(k)
 
 
-func _save() -> void:
+## Writes all boards. Returns false (and logs an error) when the file could
+## not be written; the old file — also an older version whose boards were
+## moved to the archive in memory on load — stays exactly as it was
+## (Code-K1). A read-only (newer) file is never written: false
+## (Code-W12@07.11.).
+func _save() -> bool:
 	if _read_only:
-		return
+		# Code-W12@07.11.: a file from a newer game version is never
+		# overwritten, so nothing is stored — say so (the caller then takes
+		# the change back, E60) instead of pretending it was saved.
+		last_save_ok = false
+		push_error("Leaderboard: %s is from a newer game version — nothing saved" % save_path())
+		return false
 	var payload := {"version": SAVE_VERSION, "boards": _boards}
 	if not archive.is_empty():
 		payload["archive"] = archive
-	SavePathsScript.write_atomic(save_path(), JSON.stringify(payload))
+	last_save_ok = SavePathsScript.write_atomic(save_path(), JSON.stringify(payload))
+	if not last_save_ok:
+		push_error("Leaderboard: could not write %s — the file keeps its previous state" % save_path())
+	return last_save_ok
