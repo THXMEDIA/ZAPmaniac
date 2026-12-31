@@ -28,6 +28,17 @@ const MATRIX_BLINK_HZ := 1.5
 ## evaded by backing off into a side passage, or run into.
 const ENEMY_HIT_RADIUS := 0.85
 const HIGHSCORE_FILE := "zapmaniac_highscore.txt" # under SavePaths.root (tests redirect it)
+## Code-K1: shown when a save file could not be written.
+const SAVE_FAILED_TEXT := "Speichern fehlgeschlagen"
+const SAVE_FAILED_HINT_S := 4.0
+## E60 / Code-K3@07.11.: the level-clear banner's own warning line (HUD
+## LEVELCLEAR_WARN_COLOR) when a save failed. The first one is for a new best
+## time that was discarded; the others for the remaining cases.
+const SAVE_DISCARDED_BEST_TEXT := "Bestzeit nicht gespeichert – sie zählt nicht."
+const SAVE_DISCARDED_BEST_AND_BADGE_TEXT := "Bestzeit und Zielzeit-Abzeichen nicht gespeichert – sie zählen nicht."
+const SAVE_DISCARDED_BADGE_TEXT := "Zielzeit-Abzeichen nicht gespeichert – es zählt nicht."
+const SAVE_BOARD_MISSING_BEST_TEXT := "Bestzeit gespeichert, Bretteintrag fehlt – Speichern fehlgeschlagen."
+const SAVE_BOARD_MISSING_TEXT := "Bretteintrag fehlt – Speichern fehlgeschlagen."
 ## Code-W8: global cooldown (game clock) for each helping chat command. 20 s
 ## is about three Frightened windows (FRIGHTENED_DURATION 7 s): chat !power
 ## can never chain Frightened back to back or keep resetting the eat combo,
@@ -1133,8 +1144,11 @@ func set_chaos_mode(on: bool) -> void:
 	hud.set_chaos_mode(on)
 
 
-func _save_settings() -> void:
-	SettingsScript.save_settings({"reduce_fx": reduce_fx, "reduce_rain": reduce_rain, "chaos": chaos_mode, "fov": fov, "mouse_sens": mouse_sens})
+func _save_settings() -> bool:
+	var ok := SettingsScript.save_settings({"reduce_fx": reduce_fx, "reduce_rain": reduce_rain, "chaos": chaos_mode, "fov": fov, "mouse_sens": mouse_sens})
+	if not ok:
+		_report_save_failure()
+	return ok
 
 
 ## ---------------- speedrun start: intro and hold (spec 2.1) ----------------
@@ -1374,8 +1388,11 @@ func end_game() -> void:
 	# becomes the high score.
 	var chat_blocked := run_chat_assisted and score > high_score and not training_mode
 	if score > high_score and not run_chat_assisted and not training_mode:
-		high_score = score
-		_save_highscore(high_score)
+		# E65 a (E60 also for the high score): only a stored value counts.
+		if _save_highscore(score):
+			high_score = score
+		else:
+			_report_save_failure()
 	var level_display = _explorer_city().get("label", "EXPLORER") if playing_explorer else level_index + 1
 	hud.set_game_hud_visible(false)
 	hud.show_gameover(score, level_display, high_score, chat_blocked)
@@ -1465,28 +1482,30 @@ func level_complete_sequence() -> void:
 	if not training_mode:
 		result = Speedrun.record_level_time(cleared_id, elapsed, board, mode, week, level_splits if level_splits.size() == Speedrun.SPLIT_MARKS.size() else [])
 	var player_name: String = versus.player_name() if versus != null and versus.active else Leaderboard.DEFAULT_PLAYER_NAME
+	var speedrun_saved := true
+	var board_saved := true
 	if not training_mode:
-		Leaderboard.submit_time(cleared_id, board, elapsed, player_name, mode, week, level_condition_id)
+		speedrun_saved = bool(result.get("saved", true))
+		# E60 / Code-K3@07.11.: a time whose best-time save failed does not
+		# count, so it gets no board entry either. (Remaining case: speedrun
+		# file saved, board file not -> the best time counts, the entry is
+		# missing; the banner says so.)
+		if speedrun_saved:
+			board_saved = bool(Leaderboard.submit_time(cleared_id, board, elapsed, player_name, mode, week, level_condition_id).get("saved", true))
 	played_ids.append(cleared_id)
-	var subtitle := "%s  ·  Zeit %s" % [cleared_name, Speedrun.format_time(elapsed)]
-	if training_mode:
-		subtitle += "  ·  Training, zählt nicht"
-	elif board != LevelsScript.BOARD_WEEK:
-		subtitle += "  ·  %s-Bestenliste" % LevelsScript.BOARD_LABELS[board]
+	var texts := levelclear_texts(result, cleared_name, elapsed, board, training_mode, speedrun_saved, board_saved)
 	if result.newly_unlocked_bonus:
-		subtitle += "  ·  ZIELZEIT GESCHAFFT!"
 		Sfx.eat_enemy()
 		hud.set_bonus_unlocked(true)
-	elif result.is_new_best:
-		subtitle += "  ·  neue Bestzeit!"
-	elif result.beat_target:
-		subtitle += "  ·  unter Zielzeit " + Speedrun.format_time(result.target)
+	if not (speedrun_saved and board_saved):
+		if versus != null and versus.active:
+			_report_save_failure()
 	_refresh_board_hud()
 
 	if versus != null and versus.active:
 		versus.on_level_cleared(elapsed) # E17: the round result decides what follows
 		return
-	hud.show_levelclear(true, subtitle)
+	hud.show_levelclear(true, texts.subtitle, "LEVEL GESCHAFFT!", texts.warning)
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	var token := _run_token
 	await get_tree().create_timer(1.7).timeout
@@ -1501,6 +1520,42 @@ func level_complete_sequence() -> void:
 	Sfx.set_siren(true, false)
 	if not OS.has_feature("web"):
 		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+
+
+## Level-clear banner texts: {"subtitle": first line, "warning": own second
+## line in warning color, "" if every save went through}.
+## E60 / Code-K3@07.11.: when a save failed, nothing is celebrated that does
+## not count — no "neue Bestzeit!", no "ZIELZEIT GESCHAFFT!" and no "unter
+## Zielzeit" (the badge / best time were taken back by Speedrun); the warning
+## line says what is missing. `result` is Speedrun.record_level_time()'s.
+func levelclear_texts(result: Dictionary, level_name: String, elapsed: float, board: String, training: bool, speedrun_saved: bool, board_saved: bool) -> Dictionary:
+	var subtitle := "%s  ·  Zeit %s" % [level_name, Speedrun.format_time(elapsed)]
+	if training:
+		subtitle += "  ·  Training, zählt nicht"
+	elif board != LevelsScript.BOARD_WEEK:
+		subtitle += "  ·  %s-Bestenliste" % LevelsScript.BOARD_LABELS[board]
+	var warning := ""
+	if not speedrun_saved:
+		# Speedrun took the best time / badge back; no board entry was made.
+		var lost_best := bool(result.get("discarded_best", false))
+		var lost_badge := bool(result.get("discarded_badge", false))
+		if lost_best and lost_badge:
+			warning = SAVE_DISCARDED_BEST_AND_BADGE_TEXT
+		elif lost_best:
+			warning = SAVE_DISCARDED_BEST_TEXT
+		else:
+			warning = SAVE_DISCARDED_BADGE_TEXT
+	else:
+		if result.get("newly_unlocked_bonus", false):
+			subtitle += "  ·  ZIELZEIT GESCHAFFT!"
+		elif result.get("is_new_best", false):
+			subtitle += "  ·  neue Bestzeit!"
+		elif result.get("beat_target", false) and board_saved:
+			subtitle += "  ·  unter Zielzeit " + Speedrun.format_time(float(result.get("target", 0.0)))
+		if not board_saved:
+			# Best time / badge are stored and count; only the board entry is missing.
+			warning = SAVE_BOARD_MISSING_BEST_TEXT if result.get("is_new_best", false) else SAVE_BOARD_MISSING_TEXT
+	return {"subtitle": subtitle, "warning": warning}
 
 
 ## ---------------- UI callbacks ----------------
@@ -1545,6 +1600,7 @@ func toggle_pause() -> void:
 		hud.set_reduce_fx(reduce_fx)
 		hud.set_comfort(fov, mouse_sens)
 		hud.set_menu_confirm(not playing_explorer) # UX-K2: abandoning a speedrun asks once
+		hud.clear_pause_save_status() # Code-W14@07.11.: a fresh pause starts without old news
 		hud.show_only(hud.pause_panel)
 		Sfx.set_siren(false, false)
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
@@ -2141,5 +2197,25 @@ func _load_highscore() -> int:
 	return v.to_int()
 
 
-func _save_highscore(v: int) -> void:
-	SavePathsScript.write_atomic(SavePathsScript.path(HIGHSCORE_FILE), str(v))
+## Code-K1: false (and an error in the log) when the file could not be
+## written; the old high score file then stays exactly as it was.
+func _save_highscore(v: int) -> bool:
+	var path: String = SavePathsScript.path(HIGHSCORE_FILE)
+	if SavePathsScript.write_atomic(path, str(v)):
+		return true
+	push_error("Main: could not write %s — the file keeps its previous state" % path)
+	return false
+
+
+## Code-K1: a short HUD hint after a save that could not be written (the
+## detailed error is already in the log).
+## Code-W14@07.11.: while the pause is open (settings change there) the
+## message goes into the pause panel's status line instead of a hint that
+## would only pop up later, e.g. in a fresh run after NEUSTART.
+func _report_save_failure() -> void:
+	if hud == null:
+		return
+	if hud.pause_panel != null and hud.pause_panel.visible:
+		hud.show_pause_save_status(SAVE_FAILED_TEXT)
+	else:
+		hud.show_hint(SAVE_FAILED_TEXT, SAVE_FAILED_HINT_S)

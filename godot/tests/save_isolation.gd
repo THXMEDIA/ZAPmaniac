@@ -24,6 +24,7 @@ const SAVE_FILES := [
 static func begin() -> Dictionary:
 	var snapshot := real_fingerprint()
 	_wipe_test_root()
+	SavePathsScript.clear_test_hooks() # Code-W15@07.11.
 	SavePathsScript.use_root(SavePathsScript.TEST_ROOT)
 	return snapshot
 
@@ -31,7 +32,7 @@ static func begin() -> Dictionary:
 ## Cleans up and returns true if the real save files are unchanged.
 static func end(snapshot: Dictionary) -> bool:
 	_wipe_test_root()
-	SavePathsScript.reset_root()
+	SavePathsScript.reset_root() # also clears the write-failure hooks (Code-W15@07.11.)
 	return real_fingerprint() == snapshot
 
 
