@@ -10,7 +10,7 @@ Dazu kommt der `qa-playtester`: Er startet das Spiel wirklich (Headless-Tests, B
 - Befunde zusammenfassen, Widersprüche zwischen den Rollen benennen und Kritisches zuerst umsetzen. Größere Designänderungen vorher mit dem Nutzer abstimmen.
 - Projektkontext für die Reviewer steht in `docs/review/brief.md`, rollenspezifische Anweisungen in `docs/review/<rolle>.md`. Nächtliche Review-Berichte liegen in `docs/review/berichte/`.
 
-## Verbindliche Studio-Entscheidungen (Stand 04.12.2026)
+## Verbindliche Studio-Entscheidungen (Stand 01.01.2027)
 
 Gelten, bis der Inhaber in der Sitzung ausdrücklich etwas anderes sagt. Quelle: Entscheidungsliste des Studios (BeachVibeStudio, `studio/entscheidungen.md`). Vor jeder Arbeitssitzung lesen.
 
@@ -31,3 +31,4 @@ Gelten, bis der Inhaber in der Sitzung ausdrücklich etwas anderes sagt. Quelle:
 14. **E57 a (05.11.):** Punkte, deren Frist zweimal ohne Antwort verstrichen ist und die 0 € kosten, nicht öffentlich sind, kein Spiel starten/stoppen und umkehrbar sind, setzt der Studio Head nach Empfehlung um; Geld, Öffentliches, Konten und Merges nach `main` bleiben beim Inhaber.
 15. **Eine Leit-ID je Befund (Studio Head, 12.11., KI-Report KW46 M26):** Die Rollen prüfen weiter unabhängig. Melden mehrere Rollen denselben Befund, führt der Bericht ihn unter einer Leit-ID (Rolle, die den Fix beschreibt) mit „bestätigt: <Rollen> + Zusatzaspekt“; die Rollenabschnitte nennen dafür nur ihren Zusatzaspekt. Bestehende IDs bleiben gültig (Nr. 10); die Zählung „dritter Bericht in Folge“ läuft über die Leit-ID.
 16. **Inhaber-Entscheidungen 21.11.:** **E68 c** – ZAPmaniac pausiert bis 30.11. (Nacht-Review aus, Neustart mit E60/E65-Fix-Lauf am 30.11.). Stand 04.12.: Pause beendet, E60/E65 auf `fix/code-k1` (`e88baaa`); vor dem Merge Banner-Nachbesserung (`main.gd` `level_complete_sequence`: bei Speicherfehler kein „unter Zielzeit“, eigene Warnzeile, `discarded_best` auswerten) – ohne Abstimmung, Umsetzung von E60. **E67 a** – CI (GitHub Actions) für ZAPmaniac einrichten; Merge des Workflows nach `main` durch den Inhaber. **E69 a** – der Studio Head darf für entschiedene Aufträge einmalige Läufe anlegen und widersprüchliche Aufgaben pausieren. Der Review meldet zu diesen Punkten nur den Stand.
+17. **E84 a (01.01.2027, umgesetzt mangels Antwort nach E57 a, Widerruf durch den Inhaber jederzeit):** UX-W6@17.10., UX-W5@10.10., Code-W5@10.10. und Code-N2@10.10. **beheben** – nach dem Merge von PR #1 bzw. zusammen mit dem Rebase von PR #2 und der CI (bei E88 b auf `fix/code-k1`); Code-N4@10.10., Code-N6@10.10., Code-N9@17.10. und Code-N12@17.10. **bewusst lassen**, bis `feature/karte-m` ansteht. Der Review legt diese acht Befunde nicht erneut zur Entscheidung vor, sondern meldet nur den Stand.
